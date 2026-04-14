@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="description" content="WaySafe - Real-time family safety and tracking">
+    <title>WaySafe | Family Safety</title>
+
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2220%22 fill=%22%234f46e5%22/><path d=%22M50 25L30 35V55C30 67 50 75 50 75C50 75 70 67 70 55V35L50 25Z%22 fill=%22white%22/></svg>">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: '#4f46e5',
+                        danger: '#ef4444'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; scroll-behavior: smooth; }
+        .card-shadow { box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); }
+        .map-container { border-radius: 1.5rem; overflow: hidden; height: 400px; z-index: 10; }
+        
+        /* SOS Pulse Animation */
+        .sos-active { animation: pulse-red 2s infinite; }
+        @keyframes pulse-red {
+            0% { background-color: #fff; }
+            50% { background-color: #fef2f2; }
+            100% { background-color: #fff; }
+        }
+        
+        #chatContainer::-webkit-scrollbar { width: 4px; }
+        #chatContainer::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased">
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <header class="flex flex-wrap items-center justify-between gap-4 mb-8 bg-white p-4 rounded-2xl card-shadow">
+        <div class="flex items-center gap-3">
+            <div class="h-12 w-12 bg-brand rounded-xl flex items-center justify-center shadow-lg shadow-indigo-200">
+                <i class="fas fa-shield-halved text-white text-2xl"></i>
+            </div>
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900 leading-none">WaySafe</h1>
+                <span class="text-xs font-medium text-emerald-600 flex items-center gap-1">
+                    <span class="relative flex h-2 w-2">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    Live System Active
+                </span>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-4">
+            <button class="p-2 text-slate-400 hover:text-brand transition-colors relative" aria-label="Notifications">
+                <i class="fas fa-bell text-xl"></i>
+                <span id="alertBadge" class="absolute top-1 right-1 h-2.5 w-2.5 bg-danger rounded-full border-2 border-white hidden"></span>
+            </button>
+            <div class="flex items-center gap-2 pl-4 border-l border-slate-100">
+                <div class="text-right hidden sm:block">
+                    <p class="text-sm font-semibold">Sarah Jenkins</p>
+                    <p class="text-xs text-slate-500">Primary Guardian</p>
+                </div>
+                <img src="https://ui-avatars.com/api/?name=Sarah+Jenkins&background=4f46e5&color=fff" class="h-10 w-10 rounded-full border-2 border-white shadow-sm" alt="User Avatar">
+            </div>
+        </div>
+    </header>
+
+    <section id="activeAlertBanner" class="hidden mb-6 transform transition-all duration-500 scale-95 opacity-0">
+        <div class="bg-danger text-white rounded-2xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-xl">
+            <div class="flex items-center gap-4">
+                <div class="h-12 w-12 bg-white/20 rounded-full flex items-center justify-center animate-pulse">
+                    <i class="fas fa-triangle-exclamation text-2xl"></i>
+                </div>
+                <div>
+                    <h2 class="text-xl font-bold" id="alertChildName">SOS EMERGENCY</h2>
+                    <p class="text-white/80 text-sm">Location updated <span id="alertTime">just now</span> • Responder notified</p>
+                </div>
+            </div>
+            <div class="flex gap-3 w-full md:w-auto">
+                <button id="dismissAlertBtn" class="flex-1 md:flex-none px-6 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl font-semibold transition">Dismiss</button>
+                <button id="talkNowBtn" class="flex-1 md:flex-none px-6 py-2.5 bg-white text-danger hover:bg-slate-50 rounded-xl font-bold shadow-lg transition">Voice Link</button>
+            </div>
+        </div>
+    </section>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <div class="lg:col-span-8 space-y-4">
+            <div class="bg-white p-2 rounded-[2rem] card-shadow">
+                <div id="map" class="map-container w-full"></div>
+            </div>
+            <div class="flex justify-between items-center px-2 text-sm text-slate-500">
+                <p><i class="fas fa-circle-info mr-1"></i> Tracking 3 devices in <strong>New York, NY</strong></p>
+                <button id="refreshLocations" class="hover:text-brand transition-colors"><i class="fas fa-arrows-rotate mr-1"></i> Sync Map</button>
+            </div>
+        </div>
+
+        <div class="lg:col-span-4 space-y-6">
+            <div class="bg-white p-6 rounded-3xl card-shadow border-t-4 border-danger">
+                <h3 class="font-bold text-lg mb-2">Emergency Services</h3>
+                <p class="text-slate-500 text-sm mb-4">Immediate broadcast of your location to local 911 dispatch.</p>
+                <button id="callEmergencyBtn" class="w-full py-4 bg-danger hover:bg-red-600 text-white rounded-2xl font-bold flex items-center justify-center gap-3 transition shadow-lg shadow-red-100">
+                    <i class="fas fa-phone-flip"></i> CALL EMERGENCY
+                </button>
+            </div>
+
+            <div class="bg-white p-6 rounded-3xl card-shadow">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="font-bold text-lg text-slate-800">Family Members</h3>
+                    <button class="text-brand text-sm font-semibold">+ Add</button>
+                </div>
+                <div id="childrenList" class="space-y-4">
+                    </div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-12">
+            <div class="bg-white rounded-3xl card-shadow overflow-hidden flex flex-col h-[500px]">
+                <div class="p-4 border-b flex justify-between items-center bg-slate-50/50">
+                    <div class="flex items-center gap-3">
+                        <div id="chatStatusDot" class="h-3 w-3 rounded-full bg-slate-300"></div>
+                        <h3 class="font-bold text-slate-700">Secure Message Center</h3>
+                    </div>
+                    <span id="commStatus" class="text-xs font-bold text-slate-400 uppercase tracking-widest">Standby</span>
+                </div>
+
+                <div id="chatContainer" class="flex-1 p-6 overflow-y-auto space-y-4">
+                    <div class="flex flex-col items-center justify-center h-full text-slate-400 text-center">
+                        <i class="fas fa-message text-4xl mb-3 opacity-20"></i>
+                        <p>No active alerts. History is encrypted.</p>
+                    </div>
+                </div>
+
+                <div class="p-4 border-t">
+                    <div class="flex gap-2">
+                        <input type="text" id="messageInput" disabled placeholder="Type a secure message..." 
+                               class="flex-1 bg-slate-100 border-none rounded-xl px-4 py-3 focus:ring-2 focus:ring-brand outline-none disabled:opacity-50 transition-all">
+                        <button id="sendMessageBtn" disabled class="bg-brand text-white px-6 py-3 rounded-xl font-bold hover:bg-indigo-700 disabled:opacity-50 transition shadow-md">
+                            <i class="fas fa-paper-plane"></i>
+                        </button>
+                    </div>
+                    <div class="flex justify-between mt-3 px-1">
+                        <button id="simulateChildReplyBtn" class="text-xs font-semibold text-brand opacity-0 transition-opacity">Simulate Response</button>
+                        <button id="clearChatBtn" class="text-xs font-semibold text-slate-400 hover:text-danger transition-colors">Clear Logs</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const AppState = {
+        activeChildId: null,
+        children: [
+            { id: 'emma', name: 'Emma', age: 8, lat: 40.7128, lng: -74.0060, battery: 92, lastSeen: '1m ago', color: '#6366f1' },
+            { id: 'liam', name: 'Liam', age: 6, lat: 40.7150, lng: -74.0085, battery: 18, lastSeen: 'Now', color: '#0ea5e9' },
+            { id: 'sophia', name: 'Sophia', age: 5, lat: 40.7105, lng: -74.0032, battery: 45, lastSeen: '30s ago', color: '#f97316' }
+        ],
+        messages: {}
+    };
+
+    let map, markers = {};
+
+    function init() {
+        initMap();
+        renderFamilyList();
+        attachEventListeners();
+    }
+
+    function initMap() {
+        map = L.map('map', { zoomControl: false }).setView([40.7128, -74.0060], 15);
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+        
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '© OpenStreetMap'
+        }).addTo(map);
+
+        AppState.children.forEach(child => {
+            const icon = L.divIcon({
+                className: 'custom-marker',
+                html: `<div style="background:${child.color}; width:36px; height:36px; border-radius:50%; border:3px solid white; display:flex; align-items:center; justify-content:center; color:white; box-shadow:0 4px 10px rgba(0,0,0,0.2)">
+                        <i class="fas fa-child"></i>
+                       </div>`,
+                iconSize: [36, 36],
+                popupAnchor: [0, -18]
+            });
+
+            markers[child.id] = L.marker([child.lat, child.lng], { icon })
+                .bindPopup(`<strong>${child.name}</strong><br>Battery: ${child.battery}%`)
+                .addTo(map);
+        });
+    }
+
+    function renderFamilyList() {
+        const list = document.getElementById('childrenList');
+        list.innerHTML = AppState.children.map(child => `
+            <div class="flex items-center justify-between p-3 rounded-2xl hover:bg-slate-50 border border-transparent hover:border-slate-100 transition-all">
+                <div class="flex items-center gap-3">
+                    <div class="h-11 w-11 rounded-full flex items-center justify-center text-white font-bold text-lg shadow-sm" style="background:${child.color}">
+                        ${child.name[0]}
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-slate-800">${child.name}</h4>
+                        <div class="flex items-center gap-2 text-xs font-medium ${child.battery < 20 ? 'text-danger' : 'text-slate-500'}">
+                            <i class="fas fa-battery-${getBatteryIcon(child.battery)}"></i> ${child.battery}% 
+                            <span class="text-slate-300">•</span> ${child.lastSeen}
+                        </div>
+                    </div>
+                </div>
+                <button onclick="triggerSOS('${child.id}')" class="px-4 py-1.5 rounded-full text-xs font-bold bg-red-50 text-danger border border-red-100 hover:bg-danger hover:text-white transition-colors">
+                    SOS
+                </button>
+            </div>
+        `).join('');
+    }
+
+    function getBatteryIcon(pct) {
+        if (pct > 75) return 'full';
+        if (pct > 50) return 'three-quarters';
+        if (pct > 25) return 'half';
+        return 'quarter';
+    }
+
+    window.triggerSOS = function(childId) {
+        const child = AppState.children.find(c => c.id === childId);
+        AppState.activeChildId = childId;
+
+        // UI Updates
+        const banner = document.getElementById('activeAlertBanner');
+        banner.classList.remove('hidden');
+        setTimeout(() => {
+            banner.classList.remove('scale-95', 'opacity-0');
+            banner.classList.add('scale-100', 'opacity-100');
+        }, 10);
+
+        document.getElementById('alertChildName').textContent = `SOS ALERT: ${child.name.toUpperCase()}`;
+        document.getElementById('alertBadge').classList.remove('hidden');
+        document.getElementById('commStatus').textContent = 'Live Link Active';
+        document.getElementById('commStatus').classList.replace('text-slate-400', 'text-danger');
+        document.getElementById('chatStatusDot').classList.replace('bg-slate-300', 'bg-danger');
+        
+        // Input activation
+        document.getElementById('messageInput').disabled = false;
+        document.getElementById('sendMessageBtn').disabled = false;
+        document.getElementById('simulateChildReplyBtn').classList.remove('opacity-0');
+
+        // Focus Map
+        map.flyTo([child.lat, child.lng], 17);
+        markers[childId].openPopup();
+        
+        addMessage('system', `Emergency protocols activated for ${child.name}.`);
+    };
+
+    function addMessage(sender, text) {
+        const container = document.getElementById('chatContainer');
+        if (container.querySelector('i.fa-message')) container.innerHTML = '';
+
+        const div = document.createElement('div');
+        const isUser = sender === 'parent';
+        const isSystem = sender === 'system';
+
+        div.className = isSystem ? 'text-center my-4' : `flex ${isUser ? 'justify-end' : 'justify-start'}`;
+        
+        if (isSystem) {
+            div.innerHTML = `<span class="bg-slate-100 text-slate-500 text-[10px] font-bold uppercase px-3 py-1 rounded-full">${text}</span>`;
+        } else {
+            div.innerHTML = `
+                <div class="max-w-[80%] p-3 rounded-2xl shadow-sm ${isUser ? 'bg-brand text-white rounded-tr-none' : 'bg-slate-100 text-slate-800 rounded-tl-none'}">
+                    <p class="text-sm">${sanitize(text)}</p>
+                    <span class="text-[9px] block mt-1 opacity-70">${new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                </div>
+            `;
+        }
+        
+        container.appendChild(div);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function sanitize(str) {
+        const temp = document.createElement('div');
+        temp.textContent = str;
+        return temp.innerHTML;
+    }
+
+    function attachEventListeners() {
+        document.getElementById('dismissAlertBtn').addEventListener('click', () => location.reload()); // Simple reset for demo
+        
+        document.getElementById('sendMessageBtn').addEventListener('click', () => {
+            const input = document.getElementById('messageInput');
+            if (input.value.trim()) {
+                addMessage('parent', input.value);
+                input.value = '';
+            }
+        });
+
+        document.getElementById('simulateChildReplyBtn').addEventListener('click', () => {
+            const replies = ["I'm here!", "Where are you?", "Help me", "I'm staying put."];
+            addMessage('child', replies[Math.floor(Math.random() * replies.length)]);
+        });
+    }
+
+    window.onload = init;
+</script>
+</body>
+</html>
